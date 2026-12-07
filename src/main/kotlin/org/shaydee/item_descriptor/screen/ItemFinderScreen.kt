@@ -1,9 +1,9 @@
 package org.shaydee.item_descriptor.screen
 
-import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.renderer.RenderType.gui
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
@@ -21,8 +21,9 @@ import org.shaydee.shaydeeapi.helpers.ClientHelpers.boxMaker
 import org.shaydee.shaydeeapi.helpers.ClientHelpers.refinedTooltip
 import org.shaydee.shaydeeapi.helpers.ClientHelpers.stringWithBackground
 import org.shaydee.shaydeeapi.helpers.ColourHelpers
+import org.shaydee.shaydeeapi.helpers.ColourHelpers.headerColour
 import org.shaydee.shaydeeapi.helpers.RenderHelpers.customItemRenderer
-import kotlin.math.min
+import kotlin.math.abs
 
 class ItemFinderScreen (
     val codec: ItemStack,
@@ -49,11 +50,10 @@ class ItemFinderScreen (
     }.filter {
         editBox?.let { text ->
             if(text.value.isNotEmpty()){
-                val filterName = it.descriptionId.lowercase().contains(text.value.lowercase())
-                val filterTags = it.tags.anyMatch { it.location.namespace.lowercase().contains(text.value.lowercase()) }
+                val filterName = it.hoverName.string.lowercase().contains(text.value.lowercase())
                 val enchantments = it.get(DataComponents.STORED_ENCHANTMENTS)?.entrySet()?.map { enchantment -> enchantment.key.key }?.any { it?.location()?.path?.contains(text.value.lowercase()) == true }
 
-                return@filter filterTags || filterName || enchantments == true
+                return@filter enchantments == true || filterName
             }
         }
 
@@ -67,6 +67,29 @@ class ItemFinderScreen (
     fun maxPerRow() = width/50
 
     fun spaceByIcons() = 20
+
+    fun descriptionScrollBar(mouseX: Int, mouseY: Int, graphics: GuiGraphics) {
+        val scrollRange = abs(isScrollable())
+        if (scrollRange == 0.0) return
+
+        val trackY = (height / 4) + 24
+        val trackHeight = trackY - 37
+        val minThumb = 10
+        val viewHeight = height.toDouble()
+        val contentHeight = viewHeight + scrollRange
+        val trackLength = trackHeight - 10
+        val thumbHeight = (trackLength * (viewHeight / contentHeight))
+            .toInt()
+            .coerceIn(minThumb, trackLength - 2)
+        val trackX = width / 2 - (maxPerRow() * 10) + 2 + (maxPerRow() * 20) - 2
+        val progress = (abs(scrollItems) / scrollRange).coerceIn(0.0, 1.0)
+        val travel = (trackHeight - thumbHeight).coerceAtLeast(0)
+        val span = travel * 2 - 1
+        val thumbY = trackY + 1 + (progress * span).toInt()
+
+        graphics.boxMaker(trackX, trackY, 3, trackHeight, headerColour, ColourHelpers.boxColour)
+        graphics.boxMaker(trackX + 1, thumbY, 2, thumbHeight, ColourHelpers.goldCoin, ColourHelpers.goldCoin)
+    }
 
     override fun mouseScrolled(
         mouseX: Double,
@@ -83,6 +106,34 @@ class ItemFinderScreen (
 
         scrollItemsTarget = (scrollItemsTarget + scrollY * rowHeight).coerceIn(-maxScroll, 0.0)
         return true
+    }
+
+    override fun mouseDragged(
+        mouseX: Double,
+        mouseY: Double,
+        button: Int,
+        dragX: Double,
+        dragY: Double
+    ): Boolean {
+        val rowHeight = spaceByIcons().toDouble()
+        val perRow = maxPerRow().coerceAtLeast(1)
+        val rows = (getForDisplay().size + perRow - 1) / perRow
+        val contentHeight = rows * rowHeight
+        val viewHeight = (height.toDouble()/2) - 3
+        val maxScroll = (contentHeight - viewHeight).coerceAtLeast(0.0)
+
+        scrollItemsTarget = (scrollItemsTarget + -(dragY) * (height/12)).coerceIn(-maxScroll, 0.0)
+
+        return true
+    }
+
+    fun isScrollable(): Double {
+        val rowHeight = spaceByIcons().toDouble()
+        val perRow = maxPerRow().coerceAtLeast(1)
+        val rows = (getForDisplay().size + perRow - 1) / perRow
+        val contentHeight = rows * rowHeight
+        val viewHeight = (height.toDouble()/2) - 3
+        return (contentHeight - viewHeight).coerceAtLeast(0.0)
     }
 
     override fun init() {
@@ -102,25 +153,35 @@ class ItemFinderScreen (
                 }
             }
 
-        val startX = width/2 - (maxPerRow() * 10) - 20
-        var startY = height/2 - (itemLists.size * 6)
+        val startX = width/2 - (maxPerRow() * 10) - 17
+        var startY = height/4 + 26
         var xSpacer = startX
         var count = 0
 
         itemLists.forEach {
             val isSelected = selectedGroup.string == it.key.first.string
-            this.addRenderableWidget(
-                sharedButton(xSpacer, startY, MultiIconType.ItemIcon(it.key.second.item), it.key.first, isSelected){
-                    selectedGroup = if(selectedGroup == it.key.first) Component.empty() else it.key.first
+
+            val button = this.addRenderableWidget(
+                sharedButton(
+                    xSpacer,
+                    startY,
+                    MultiIconType.ItemIcon(it.key.second.item),
+                    it.key.first,
+                    isSelected
+                ) {
+                    selectedGroup = if (selectedGroup == it.key.first) Component.empty() else it.key.first
                     scrollItems = 0.0
                     scrollItemsTarget = 0.0
                 }
             )
+
+            button.visible = startY < startY+height/10
+
             count++
             startY += 16
-            if(count % 5 == 0) {
+            if (count % 5 == 0) {
                 xSpacer = startX
-                startY += 10
+//                    startY += 10
             }
         }
 
@@ -131,19 +192,20 @@ class ItemFinderScreen (
             gui.boxMaker(sharedX, sharedY, 55, 8, if(editBox?.isFocused == true) ColourHelpers.offWhite else ColourHelpers.headerColour, ColourHelpers.boxColour)
         }
 
-        this.editBox = EditBox(font, sharedX + 3, sharedY + 4, 100, 14, Component.empty())
+        val old = editBox
+        val oldText = old?.value ?: ""
+        if (old != null) removeWidget(old)
 
-        editBox?.let{ box ->
-            box.apply {
-                this.isBordered = false
-                this.setTextColor(ColourHelpers.offWhite)
-                onClick(box.x.toDouble(), box.y.toDouble())
-            }
-            addRenderableWidget(box)
-
-            this.setInitialFocus(box)
+        val newEditBox = EditBox(font, sharedX + 3, sharedY + 4, 100, 14, Component.literal(oldText)).apply {
+            isBordered = false
+            setTextColor(ColourHelpers.offWhite)
+            value = oldText
+            cursorPosition = oldText.length
+            setHighlightPos(cursorPosition)
         }
+        this.editBox = newEditBox
 
+        addRenderableWidget(newEditBox)
     }
 
     fun sharedButton(
@@ -192,12 +254,16 @@ class ItemFinderScreen (
 
         graphics.stringWithBackground(1f, Component.literal(header), width/2, startY - 4, ColourHelpers.boxColour)
 
+        graphics.boxMaker( width/2 - (maxPerRow() * 10) - 20, startY + 23, 10, startY - 12, ColourHelpers.offWhite, ColourHelpers.boxColour)
+
+
         val maxY = startY * 3
         if(editBox?.value != previousText){
             scrollItems = 0.0
             scrollItemsTarget = 0.0
             previousText = editBox?.value
         }
+        descriptionScrollBar(mouseX, mouseY, graphics)
 
         graphics.boxMaker(startX-3, startY + 11, (maxPerRow()*10) + 1, startY , colourBorder = ColourHelpers.headerColour, fillColour = ColourHelpers.boxColour)
         graphics.bezelMaker(startX-7, startY + 7, (maxPerRow()*20) - 7, startY*2 - 9)
@@ -232,6 +298,7 @@ class ItemFinderScreen (
 
         if(!hoveredItem.isEmpty) graphics.renderTooltip(font, hoveredItem, mouseX, mouseY)
         hoveredItem = ItemStack.EMPTY
+
 
         smoothingAnimations()
         renderWidgets(graphics, mouseX, mouseY, partialTick)

@@ -19,6 +19,7 @@ import net.neoforged.api.distmarker.Dist
 import net.neoforged.api.distmarker.OnlyIn
 import net.neoforged.fml.ModList
 import net.neoforged.neoforge.common.CreativeModeTabRegistry
+import org.apache.commons.lang3.DoubleRange
 import org.joml.Quaternionf
 import org.shaydee.item_descriptor.CustomButton
 import org.shaydee.item_descriptor.Helpers.prefixComponent
@@ -29,6 +30,7 @@ import org.shaydee.item_descriptor.screen.ScreenHelper.renderWidgets
 import org.shaydee.shaydeeapi.client.AbstractScreen
 import org.shaydee.shaydeeapi.client.Icons
 import org.shaydee.shaydeeapi.client.MultiIconType
+import org.shaydee.shaydeeapi.client.VerticalSlider
 import org.shaydee.shaydeeapi.helpers.ClientHelpers
 import org.shaydee.shaydeeapi.helpers.ClientHelpers.bezelMaker
 import org.shaydee.shaydeeapi.helpers.ClientHelpers.boxMaker
@@ -47,6 +49,7 @@ import org.shaydee.shaydeeapi.helpers.ColourHelpers.subHeaderColour
 import org.shaydee.shaydeeapi.helpers.RenderHelpers.customItemRenderer
 import org.shaydee.shaydeeapi.helpers.RenderHelpers.customItemRendererQ
 import org.shaydee.shaydeeapi.helpers.TextHelpers
+import java.awt.SystemColor.menu
 import kotlin.collections.mutableMapOf
 import kotlin.math.abs
 import kotlin.math.max
@@ -102,7 +105,7 @@ class ItemDescriptorScreen (
         mouseX.toInt() in minX..maxX && mouseY.toInt() in minY..maxY
 
     private fun inBoundsText(mouseX: Double, mouseY: Double): Boolean =
-        mouseX.toInt() in minX+ 169..maxX+ 169 && mouseY.toInt() in minY..maxY
+            mouseX.toInt() in minX+ 169..maxX+ 169 && mouseY.toInt() in minY..maxY
 
     private fun bezel(graphics: GuiGraphics) {
         val width = if (hasValidDescription()) 245 else 78
@@ -212,21 +215,46 @@ class ItemDescriptorScreen (
     override fun init() {
         super.init()
 
-        BuiltInRegistries.CREATIVE_MODE_TAB
-            .filter { it.type == CreativeModeTab.Type.CATEGORY } // skip search/hotbar/inventory tabs
-            .forEach { tab ->
-                val displayItems = tab.displayItems
-                displayItems.forEach { stack ->
-                    val modId = BuiltInRegistries.ITEM.getKey(stack.item).namespace
-                    val x = ModList.get().mods.firstOrNull { it.modId == modId }
-                    val displayName = Component.literal(x?.displayName ?: return@forEach)
-                    val modIcon = if (modId == "minecraft") minecraftItem else tab.iconItem
-                    val modData = Pair(displayName, modIcon)
-                    itemLists
-                        .getOrPut(modData) { ItemStackLinkedSet.createTypeAndComponentsSet() }
-                        .add(stack)
-                }
-            }
+//        BuiltInRegistries.CREATIVE_MODE_TAB
+//            .filter { it.type == CreativeModeTab.Type.CATEGORY } // skip search/hotbar/inventory tabs
+//            .forEach { tab ->
+//                val displayItems = tab.displayItems
+//                displayItems.forEach { stack ->
+//                    val modId = BuiltInRegistries.ITEM.getKey(stack.item).namespace
+//                    val x = ModList.get().mods.firstOrNull { it.modId == modId }
+//                    val displayName = Component.literal(x?.displayName ?: return@forEach)
+//                    val modIcon = if (modId == "minecraft") minecraftItem else tab.iconItem
+//                    val modData = Pair(displayName, modIcon)
+//                    itemLists
+//                        .getOrPut(modData) { ItemStackLinkedSet.createTypeAndComponentsSet() }
+//                        .add(stack)
+//                }
+//            }
+
+        val maxScroll = abs(hasScrollableText()).coerceAtLeast(1.0)
+
+
+        if(hasScrollableText() != 0.0){
+            addRenderableWidget(
+                VerticalSlider(
+                    x = (width / 2 + 159),
+                    y = height / 2 - 82,
+                    height = 164,
+                    range = DoubleRange.of(0.0, maxScroll),
+                    currentValue = panTextTarget,
+                    Component.empty(),
+                    topIsMax = false,
+                    renderBackground = false,
+                    showValue = false,
+                    tabSize = 18,
+                    barThickness = 8,
+                    setStepSize = font.lineHeight.toDouble(),
+                    playSound = false,
+                    isInHitbox = { mouseX, mouseY -> inBoundsText(mouseX, mouseY) },
+                    onDrag = { value -> panTextTarget = -value.toDouble() }
+                ) { value -> panTextTarget = -value.toDouble() }
+            )
+        }
 
         val startX = 2
         var xSpacer = startX
@@ -347,20 +375,19 @@ class ItemDescriptorScreen (
         renderWidgets(graphics, mouseX, mouseY, partialTick)
     }
 
-    fun descriptionScrollBar(mouseX: Int, mouseY: Int, graphics: GuiGraphics) {
-        if (hasScrollableText() != 0.0) {
-            val maxScroll = abs(hasScrollableText()).coerceAtLeast(1.0)
-            val progress = (abs(panText) / maxScroll).coerceIn(0.0, 1.0)
-            val thumbY = startY1 + 1 + (progress * (155 - 6))
-            val colourBorder =
-                if (inBoundsText(mouseX.toDouble(), mouseY.toDouble())) ColourHelpers.goldCoin else headerColour
+    override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
+        val middleClick = ClientHelpers.isMousePressed(minecraft!!, InputConstants.MOUSE_BUTTON_MIDDLE)
+        val leftClick = ClientHelpers.isMousePressed(minecraft!!, InputConstants.MOUSE_BUTTON_LEFT)
 
-            graphics.boxMaker(startX1 + 331, startY1, 3, 85, netheriteBox, ColourHelpers.boxColour)
-            graphics.boxMaker(startX1 + 332, thumbY.toInt(), 2, 10, colourBorder, colourBorder)
+        if (inBoundsItem(mouseX, mouseY) && middleClick) {
+            val yaw = Math.toRadians(dragX).toFloat()
+            val pitch = Math.toRadians(-dragY).toFloat()
+            Quaternionf().rotateY(yaw * 2f).rotateX(pitch * 2f).mul(targetRotation, targetRotation)
         }
+
+        if (inBoundsItem(mouseX, mouseY) && leftClick) { targetPanX += dragX; targetPanY += dragY }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY)
     }
-
-
 
     override fun mouseScrolled(
         mouseX: Double,
@@ -369,20 +396,8 @@ class ItemDescriptorScreen (
         scrollY: Double,
     ): Boolean {
         val scaleFactor = 10f
-        if(inBoundsText(mouseX, mouseY)){
-            val minimumValue = hasScrollableText()
-            if(minimumValue == 0.0) return false
-            this.panTextTarget = (panTextTarget+(scrollY*scaleFactor)).coerceIn(minimumValue, 0.0)
-        }
-
         if(inBoundsItem(mouseX, mouseY)) smoothToX = (smoothToX + scrollY * scaleFactor).coerceIn(-50.0, 400.0)
-
-        val widthOfItems = width/80
-        val rows = ((getSelected().map { it.value }.first().size) / widthOfItems) - 6
-        val sizes = rows * 20
-        scrollItemsTarget  = (scrollItemsTarget+(scrollY*20f)).coerceIn(min((-sizes).toDouble() + 10, -0.1), 0.0)
-
-        return true
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
     }
 
     private fun renderHeader(graphics: GuiGraphics) {
@@ -399,26 +414,6 @@ class ItemDescriptorScreen (
 
         graphics.stringWithBackground(1F, text, x1, y1, netheriteBox)
         pose.popPose()
-    }
-
-    override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
-        val middleClick = ClientHelpers.isMousePressed(minecraft!!, InputConstants.MOUSE_BUTTON_MIDDLE)
-        val leftClick = ClientHelpers.isMousePressed(minecraft!!, InputConstants.MOUSE_BUTTON_LEFT)
-
-        if(inBoundsText(mouseX, mouseY)){
-            val minimumValue = hasScrollableText()
-            if(minimumValue == 0.0) return false
-            this.panTextTarget = (panTextTarget+(dragY)).coerceIn(minimumValue, 0.0)
-        }
-
-        if (inBoundsItem(mouseX, mouseY) && middleClick) {
-            val yaw = Math.toRadians(dragX).toFloat()
-            val pitch = Math.toRadians(-dragY).toFloat()
-            Quaternionf().rotateY(yaw * 2f).rotateX(pitch * 2f).mul(targetRotation, targetRotation)
-        }
-
-        if (inBoundsItem(mouseX, mouseY) && leftClick) { targetPanX += dragX; targetPanY += dragY }
-        return true
     }
 
     private fun renderItem(graphics: GuiGraphics, mouseX: Int, mouseY: Int) {
@@ -483,7 +478,7 @@ class ItemDescriptorScreen (
         val x = graphics.centerX() + 4
         val y = (graphics.centerY() - this.fade).toInt() + 81
         when (val recipeType = recipeType) {
-            null -> renderDescription(graphics, x, y, mouseX, mouseY, getMc())
+            null -> renderDescription(graphics, x, y, getMc())
             else -> graphics.renderRecipes(this, recipeType, x, y, mouseX, mouseY)
         }
     }

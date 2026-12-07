@@ -56,8 +56,8 @@ object ClientEventHelpers {
         if (ClientHelpers.isKeyDown(key)) toolTipTimer++ else toolTipTimer = 0
         if (progress >= 5) {
 
-            instance.setScreen(ItemFinderScreen(item, screen))
-//            instance.setScreen(ItemDescriptorScreen(item, screen))
+//            instance.setScreen(ItemFinderScreen(item, screen))
+            instance.setScreen(ItemDescriptorScreen(item, screen))
             toolTipTimer = 0
         }
     }

@@ -48,8 +48,6 @@ object ScreenHelper {
         graphics: GuiGraphics,
         x: Int,
         y: Int,
-        mouseX: Int,
-        mouseY: Int,
         mc: Minecraft
     ) {
         graphics.enableScissor(minX + 168, minY - 2, maxX + 169, maxY + 2)
@@ -59,7 +57,6 @@ object ScreenHelper {
             spacer += mc.font.lineHeight
         }
 
-        descriptionScrollBar(mouseX, mouseY, graphics)
         graphics.flush()
         graphics.disableScissor()
     }
